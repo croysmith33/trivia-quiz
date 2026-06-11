@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trivia Quiz</title>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #f5f4f0;
+      color: #1a1a1a;
+      min-height: 100vh;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 2rem 1rem;
+    }
+
+    .card {
+      background: #fff;
+      border-radius: 16px;
+      border: 0.5px solid rgba(0,0,0,0.1);
+      padding: 2rem;
+      width: 100%;
+      max-width: 560px;
+    }
+
+    .screen { display: none; }
+    .screen.active { display: block; }
+
+    h1 { font-size: 22px; font-weight: 500; margin-bottom: 6px; }
+    p.sub { font-size: 14px; color: #666; margin-bottom: 1.5rem; line-height: 1.6; }
+
+    input[type="text"] {
+      width: 100%;
+      padding: 10px 14px;
+      border: 0.5px solid rgba(0,0,0,0.2);
+      border-radius: 8px;
+      font-size: 15px;
+      margin-bottom: 12px;
+      outline: none;
+      background: #fff;
+      color: #1a1a1a;
+    }
+    input[type="text"]:focus { border-color: #534AB7; box-shadow: 0 0 0 3px rgba(83,74,183,0.12); }
+
+    .btn-primary {
+      padding: 10px 24px;
+      background: #534AB7;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 15px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+    .btn-primary:hover { opacity: 0.9; }
+    .btn-primary:disabled { opacity: 0.4; cursor: default; }
+
+    .btn-secondary {
+      padding: 10px 24px;
+      background: transparent;
+      color: #1a1a1a;
+      border: 0.5px solid rgba(0,0,0,0.2);
+      border-radius: 8px;
+      font-size: 14px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .btn-secondary:hover { background: #f5f4f0; }
+
+    .progress-bg { height: 4px; background: rgba(0,0,0,0.08); border-radius: 2px; margin-bottom: 1.5rem; }
+    .progress-fill { height: 4px; background: #534AB7; border-radius: 2px; transition: width 0.4s ease; }
+
+    .q-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .q-num { font-size: 12px; color: #888; }
+    .q-badge { font-size: 11px; padding: 2px 8px; border-radius: 4px; background: #EEEDFE; color: #3C3489; }
+
+    .q-text { font-size: 18px; font-weight: 500; margin-bottom: 1.5rem; line-height: 1.5; }
+
+    .choice-btn {
+      display: block; width: 100%; text-align: left;
+      padding: 12px 16px; margin-bottom: 10px;
+      border: 0.5px solid rgba(0,0,0,0.15);
+      border-radius: 8px; background: #fff;
+      color: #1a1a1a; font-size: 15px; cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .choice-btn:hover:not(:disabled) { background: #f5f4f0; }
+    .choice-btn.correct { background: #EAF3DE; border-color: #639922; color: #27500A; }
+    .choice-btn.wrong { background: #FCEBEB; border-color: #A32D2D; color: #501313; }
+
+    .feedback {
+      font-size: 14px; font-weight: 500; min-height: 22px; margin-top: 8px; margin-bottom: 1rem;
+    }
+    .feedback.ok { color: #3B6D11; }
+    .feedback.bad { color: #A32D2D; }
+
+    .divider { height: 0.5px; background: rgba(0,0,0,0.08); margin: 1.5rem 0; }
+
+    .user-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 0; border-bottom: 0.5px solid rgba(0,0,0,0.07);
+      font-size: 14px;
+    }
+    .user-row:last-child { border-bottom: none; }
+    .rank { font-size: 12px; color: #888; width: 24px; }
+    .user-name { flex: 1; color: #1a1a1a; font-weight: 500; }
+    .user-score { color: #555; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; margin-left: 8px; }
+    .badge-green { background: #EAF3DE; color: #27500A; }
+    .badge-red { background: #FCEBEB; color: #501313; }
+    .badge-amber { background: #FAEEDA; color: #633806; }
+
+    .legend-row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+    .legend-item { display: flex; align-items: center; gap: 5px; font-size: 12px; color: #555; }
+    .legend-swatch { width: 10px; height: 10px; border-radius: 2px; }
+
+    .chart-wrap { position: relative; width: 100%; height: 260px; margin-top: 1rem; }
+
+    .stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 1.5rem; }
+    .stat-card { background: #f5f4f0; border-radius: 8px; padding: 12px; text-align: center; }
+    .stat-label { font-size: 12px; color: #888; margin-bottom: 4px; }
+    .stat-val { font-size: 22px; font-weight: 500; color: #1a1a1a; }
+
+    .loading { text-align: center; padding: 2rem; color: #888; font-size: 14px; }
+
+    @media (max-width: 480px) {
+      body { padding: 1rem 0.5rem; }
+      .card { padding: 1.5rem 1.25rem; }
+    }
+  </style>
+</head>
+<body>
+<div class="card">
+
+  <!-- SCREEN: Welcome -->
+  <div class="screen active" id="screen-welcome">
+    <h1>General trivia</h1>
+    <p class="sub">10 questions across history, science, geography, and pop culture. Enter your name to begin.</p>
+    <input type="text" id="name-input" placeholder="Your name" maxlength="30" />
+    <button class="btn-primary" onclick="startQuiz()">Start quiz →</button>
+    <div class="divider"></div>
+    <p style="font-size:13px; color:#888; margin-bottom:8px;">Already finished?</p>
+    <button class="btn-secondary" onclick="goToResults()">See results →</button>
+  </div>
+
+  <!-- SCREEN: Quiz -->
+  <div class="screen" id="screen-quiz">
+    <div class="progress-bg"><div class="progress-fill" id="progress-fill" style="width:0%"></div></div>
+    <div class="q-meta">
+      <span class="q-num" id="q-num">Question 1 of 10</span>
+      <span class="q-badge" id="q-badge">Multiple choice</span>
+    </div>
+    <p class="q-text" id="q-text"></p>
+    <div id="q-body"></div>
+    <div class="feedback" id="feedback"></div>
+    <button class="btn-primary" id="next-btn" style="display:none" onclick="nextQuestion()">Next →</button>
+  </div>
+
+  <!-- SCREEN: Submitting -->
+  <div class="screen" id="screen-submitting">
+    <div class="loading">Saving your results…</div>
+  </div>
+
+  <!-- SCREEN: Results -->
+  <div class="screen" id="screen-results">
+    <h1>Results</h1>
+    <p class="sub" id="results-sub">See how everyone did.</p>
+    <div class="stat-grid" id="stat-grid"></div>
+    <div id="user-list"></div>
+    <div class="divider"></div>
+    <p style="font-size:13px; font-weight:500; color:#555; margin-bottom:8px;">Correct answer rate per question</p>
+    <div class="legend-row" id="pie-legend"></div>
+    <div class="chart-wrap"><canvas id="pieChart" role="img" aria-label="Pie chart showing percentage of correct answers per question">Correct answer rates per question.</canvas></div>
+    <div style="margin-top:1.5rem; display:flex; gap:10px; flex-wrap:wrap;">
+      <button class="btn-secondary" onclick="refreshResults()">Refresh ↺</button>
+      <button class="btn-secondary" onclick="goHome()">← Play again</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  // Import the functions you need from the SDKs you need
+import { initializeApp } from "firebase/app";
+import { getAnalytics } from "firebase/analytics";
+// TODO: Add SDKs for Firebase products that you want to use
+// https://firebase.google.com/docs/web/setup#available-libraries
+
+// Your web app's Firebase configuration
+// For Firebase JS SDK v7.20.0 and later, measurementId is optional
+const firebaseConfig = {
+  apiKey: "AIzaSyCHZUVVr59lYqccjz1ssMcZniWbrnnqm84",
+  authDomain: "trivia-3-b3b8b.firebaseapp.com",
+  projectId: "trivia-3-b3b8b",
+  storageBucket: "trivia-3-b3b8b.firebasestorage.app",
+  messagingSenderId: "993591668121",
+  appId: "1:993591668121:web:ff453fc27035cf71af7708",
+  measurementId: "G-K7BYQSF6QC"
+};
+
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
+const analytics = getAnalytics(app);
+  // ──────────────────────────────────────────────────────────────────────────
+
+  const QUESTIONS = [
+    { type: 'mc', text: 'What is the capital of Australia?', choices: ['Sydney','Melbourne','Canberra','Brisbane'], answer: 'Canberra' },
+    { type: 'mc', text: 'Which planet has the most moons?', choices: ['Jupiter','Saturn','Uranus','Neptune'], answer: 'Saturn' },
+    { type: 'fill', text: 'What is the chemical symbol for gold?', answer: 'au' },
+    { type: 'mc', text: 'In what year did World War II end?', choices: ['1943','1944','1945','1946'], answer: '1945' },
+    { type: 'fill', text: 'How many bones are in the adult human body?', answer: '206' },
+    { type: 'mc', text: 'Which ocean is the largest?', choices: ['Atlantic','Indian','Arctic','Pacific'], answer: 'Pacific' },
+    { type: 'mc', text: 'Who wrote "Romeo and Juliet"?', choices: ['Charles Dickens','William Shakespeare','Jane Austen','Mark Twain'], answer: 'William Shakespeare' },
+    { type: 'fill', text: 'What is the fastest land animal?', answer: 'cheetah' },
+    { type: 'mc', text: 'What is the hardest natural substance on Earth?', choices: ['Gold','Iron','Diamond','Quartz'], answer: 'Diamond' },
+    { type: 'fill', text: 'How many continents are there on Earth?', answer: '7' }
+  ];
+
+  let userName = '';
+  let current = 0;
+  let answers = [];
+  let answered = false;
+
+  function show(id) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+  }
+
+  function startQuiz() {
+    const n = document.getElementById('name-input').value.trim();
+    if (!n) { alert('Please enter your name.'); return; }
+    userName = n; current = 0; answers = []; answered = false;
+    show('screen-quiz');
+    renderQuestion();
+  }
+
+  function renderQuestion() {
+    const q = QUESTIONS[current];
+    document.getElementById('q-num').textContent = `Question ${current + 1} of ${QUESTIONS.length}`;
+    document.getElementById('progress-fill').style.width = `${(current / QUESTIONS.length) * 100}%`;
+    document.getElementById('q-badge').textContent = q.type === 'mc' ? 'Multiple choice' : 'Fill in the blank';
+    document.getElementById('q-text').textContent = q.text;
+    document.getElementById('feedback').textContent = '';
+    document.getElementById('feedback').className = 'feedback';
+    document.getElementById('next-btn').style.display = 'none';
+    answered = false;
+
+    const body = document.getElementById('q-body');
+    body.innerHTML = '';
+
+    if (q.type === 'mc') {
+      q.choices.forEach(c => {
+        const b = document.createElement('button');
+        b.className = 'choice-btn';
+        b.textContent = c;
+        b.onclick = () => handleMC(b, c);
+        body.appendChild(b);
+      });
+    } else {
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.placeholder = 'Type your answer…';
+      inp.id = 'fill-inp';
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') handleFill(); });
+      const btn = document.createElement('button');
+      btn.className = 'btn-primary';
+      btn.id = 'fill-btn';
+      btn.textContent = 'Submit';
+      btn.onclick = handleFill;
+      body.appendChild(inp);
+      body.appendChild(btn);
+    }
+  }
+
+  function handleMC(btn, choice) {
+    if (answered) return;
+    answered = true;
+    const q = QUESTIONS[current];
+    const correct = choice === q.answer;
+    answers.push({ qIndex: current, correct });
+    document.querySelectorAll('.choice-btn').forEach(b => {
+      b.disabled = true;
+      if (b.textContent === q.answer) b.classList.add('correct');
+      else if (b === btn && !correct) b.classList.add('wrong');
+    });
+    setFeedback(correct, q.answer);
+  }
+
+  function handleFill() {
+    if (answered) return;
+    const inp = document.getElementById('fill-inp');
+    const val = inp.value.trim().toLowerCase();
+    if (!val) return;
+    answered = true;
+    const q = QUESTIONS[current];
+    const correct = val === q.answer.toLowerCase();
+    answers.push({ qIndex: current, correct });
+    inp.disabled = true;
+    document.getElementById('fill-btn').disabled = true;
+    setFeedback(correct, q.answer);
+  }
+
+  function setFeedback(correct, answer) {
+    const fb = document.getElementById('feedback');
+    fb.textContent = correct ? '✓ Correct!' : `✗ The answer is ${answer}.`;
+    fb.className = 'feedback ' + (correct ? 'ok' : 'bad');
+    const nb = document.getElementById('next-btn');
+    nb.style.display = 'inline-block';
+    nb.textContent = current < QUESTIONS.length - 1 ? 'Next →' : 'Finish →';
+  }
+
+  function nextQuestion() {
+    current++;
+    if (current < QUESTIONS.length) {
+      renderQuestion();
+    } else {
+      submitResults();
+    }
+  }
+
+  async function submitResults() {
+    show('screen-submitting');
+    const score = answers.filter(a => a.correct).length;
+    const perQ = QUESTIONS.map((_, i) => {
+      const a = answers.find(a => a.qIndex === i);
+      return a ? a.correct : false;
+    });
+    try {
+      await db.collection('results').add({
+        name: userName,
+        score,
+        total: QUESTIONS.length,
+        perQuestion: perQ,
+        timestamp: firebase.firestore.FieldValue.serverTimestamp()
+      });
+    } catch (e) {
+      console.error('Firebase error:', e);
+    }
+    loadAndShowResults();
+  }
+
+  async function loadAndShowResults() {
+    show('screen-submitting');
+    try {
+      const snap = await db.collection('results').orderBy('score', 'desc').get();
+      const all = snap.docs.map(d => d.data());
+      renderResults(all);
+      show('screen-results');
+    } catch (e) {
+      console.error(e);
+      show('screen-results');
+    }
+  }
+
+  function renderResults(all) {
+    const total = all.length;
+    const avgScore = total ? Math.round(all.reduce((s, r) => s + r.score, 0) / total) : 0;
+    const perfect = all.filter(r => r.score === QUESTIONS.length).length;
+
+    document.getElementById('stat-grid').innerHTML = `
+      <div class="stat-card"><div class="stat-label">Players</div><div class="stat-val">${total}</div></div>
+      <div class="stat-card"><div class="stat-label">Avg score</div><div class="stat-val">${avgScore}/${QUESTIONS.length}</div></div>
+      <div class="stat-card"><div class="stat-label">Perfect scores</div><div class="stat-val">${perfect}</div></div>
+    `;
+
+    const list = document.getElementById('user-list');
+    list.innerHTML = '';
+    all.slice(0, 20).forEach((r, i) => {
+      const pct = Math.round((r.score / r.total) * 100);
+      const badgeClass = pct >= 80 ? 'badge-green' : pct >= 50 ? 'badge-amber' : 'badge-red';
+      const div = document.createElement('div');
+      div.className = 'user-row';
+      div.innerHTML = `
+        <span class="rank">${i + 1}</span>
+        <span class="user-name">${r.name}</span>
+        <span class="user-score">${r.score}/${r.total} <span class="badge ${badgeClass}">${pct}%</span></span>
+      `;
+      list.appendChild(div);
+    });
+
+    const colors = ['#534AB7','#1D9E75','#D85A30','#378ADD','#BA7517','#D4537E','#639922','#888780','#E24B4A','#0F6E56'];
+    const pieData = QUESTIONS.map((_, i) => {
+      if (!total) return 0;
+      const got = all.filter(r => r.perQuestion && r.perQuestion[i]).length;
+      return Math.round((got / total) * 100);
+    });
+    const pieLabels = QUESTIONS.map((_, i) => `Q${i + 1}`);
+
+    const legend = document.getElementById('pie-legend');
+    legend.innerHTML = pieLabels.map((l, i) =>
+      `<span class="legend-item"><span class="legend-swatch" style="background:${colors[i]}"></span>${l}: ${pieData[i]}%</span>`
+    ).join('');
+
+    if (window._chart) window._chart.destroy();
+    window._chart = new Chart(document.getElementById('pieChart'), {
+      type: 'pie',
+      data: {
+        labels: pieLabels.map((l, i) => `${l} — ${pieData[i]}% correct`),
+        datasets: [{
+          data: pieData.map(v => v || 1),
+          backgroundColor: colors,
+          borderWidth: 2,
+          borderColor: '#fff'
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: { label: ctx => ` ${ctx.label}` } }
+        }
+      }
+    });
+  }
+
+  async function goToResults() {
+    show('screen-submitting');
+    await loadAndShowResults();
+  }
+
+  async function refreshResults() {
+    await loadAndShowResults();
+  }
+
+  function goHome() {
+    document.getElementById('name-input').value = '';
+    show('screen-welcome');
+  }
+</script>
+</body>
+</html>
